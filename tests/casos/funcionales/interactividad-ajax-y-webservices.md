@@ -2,7 +2,7 @@
 
 Plugin `local_chuspasocial`. Planificación basada en el código vigente de `dev`:
 `src/amd/src/*.js`, `src/db/services.php` y `src/classes/external/*.php`.
-Para ejecutar este plan se creó un issue de ejecución independiente (ver el PR).
+Para ejecutar este plan se creó el issue de ejecución independiente #1616.
 
 ## 1. Objetivo y alcance
 
@@ -33,8 +33,8 @@ Pantallas donde aparecen estos controles: muro (`/local/chuspasocial/index.php`)
 - Moodle 4.5 LTS local (PHP 8.1 a 8.3 con MariaDB o PostgreSQL), plugin enlazado en `moodle/local/chuspasocial`.
 - Modo desarrollador activado (depuración DEVELOPER) y JS AMD compilado (`npx grunt amd` en la carpeta de Moodle), luego `php admin/cli/purge_caches.php`.
 - Navegador con DevTools (pestañas Network y Console). Para el caso de red, la opción "Offline" de Network.
-- Cuentas de prueba: `admin` (administrador), `teacher1` (docente), `student1` y `student2` (estudiantes) en el curso "Curso AJAX" (shortname `AJAX1`), y acceso de invitado habilitado.
-- Datos: el curso tiene al menos 45 publicaciones (para paginar) y una publicación "Post A" sin comentarios y sin reacciones. `student2` publica con un usuario y una etiqueta que `student1` aún no sigue.
+- Cuentas de prueba: `admin` (administrador), `teacher1` (docente) y dos estudiantes en cursos distintos: `student1` matriculado solo en "Curso AJAX" (`AJAX1`) y `student2` matriculado solo en "Curso AJAX 2" (`AJAX2`). `teacher1` está matriculado en ambos cursos. Acceso de invitado habilitado.
+- Datos: `AJAX1` tiene al menos 45 publicaciones (para paginar) y una publicación "Post A" sin comentarios ni reacciones. `AJAX2` tiene al menos una publicación propia de `student2`. `teacher1` tiene un perfil visible para `student1`.
 - Todas las llamadas AJAX van por `POST /lib/ajax/service.php?sesskey=...&info=<nombre_del_servicio>`. Moodle responde HTTP 200 con un arreglo JSON; si hay error, el elemento trae `"error":true` y `exception` (también con HTTP 200).
 - Para comprobar que no hay recarga, en Console ejecutar `window.__sinrecarga = true` antes de actuar; debe seguir valiendo `true` después.
 
@@ -111,9 +111,9 @@ Pantallas donde aparecen estos controles: muro (`/local/chuspasocial/index.php`)
 ### SOC-AJAX-08 — Seguir y dejar de seguir
 - **Tipo:** Válido
 - **Escenario:** seguir y dejar de seguir a un usuario o etiqueta.
-- **Datos de entrada:** `student1` en el perfil de `student2` (o en la página de la etiqueta), sin seguirlo aún.
+- **Datos de entrada:** `student1` en el perfil de `teacher1` (o en la página de la etiqueta), sin seguirlo aún.
 - **Pasos de ejecución:**
-  1. Abrir el perfil de `student2` con Network en filtro `toggle_follow`.
+  1. Abrir el perfil de `teacher1` con Network en filtro `toggle_follow`.
   2. Hacer clic en el botón de seguir.
   3. Hacer clic de nuevo en el mismo botón.
 - **Resultado esperado:** primera petición HTTP 200 con `"action":"followed"`, el botón cambia a la cadena `following` y `aria-pressed="true"`; segunda petición con la acción contraria, el botón vuelve a la cadena `follow` y `aria-pressed="false"`; en ambos casos sin recargar la página.
@@ -146,7 +146,9 @@ Pantallas donde aparecen estos controles: muro (`/local/chuspasocial/index.php`)
   1. Abrir `course.php?id=<id de AJAX1>` con Network en filtro `get_posts` y ejecutar `window.__sinrecarga = true` en Console.
   2. Hacer clic en el botón "cargar más" (`data-action="load-more"`).
   3. Repetir el clic una segunda vez.
+  4. Cerrar sesión, iniciar sesión como `student2` (matriculado solo en `AJAX2`) e intentar abrir `course.php?id=<id de AJAX1>`.
 - **Resultado esperado:** cada clic envía `local_chuspasocial_get_posts` con `courseid`, `page` creciente y `perpage` igual a 20, HTTP 200; las publicaciones nuevas se insertan antes del botón, el foco pasa a la primera publicación nueva, `data-page` aumenta en 1 y `window.__sinrecarga` sigue en `true`.
+ Además, `student2` no puede ver las publicaciones de `AJAX1` (se le niega el acceso) y no se envía ninguna petición `get_posts` con datos de ese curso.
 
 ### SOC-AJAX-12 — Última página del muro
 - **Tipo:** Borde
@@ -159,13 +161,13 @@ Pantallas donde aparecen estos controles: muro (`/local/chuspasocial/index.php`)
 
 ### SOC-AJAX-13 — Módulo AMD sin compilar en `amd/build/`
 - **Tipo:** Inválido
-- **Escenario:** el módulo `follow` no tiene versión compilada en el repositorio.
-- **Datos de entrada:** `src/amd/build/` contiene `comments.min.js`, `reactions.min.js`, `report.min.js` y `wall.min.js`, pero no `follow.min.js`.
+- **Escenario:** verificar que el módulo `follow` no tiene versión compilada antes de ejecutar `grunt amd`, y comprobar su efecto.
+- **Datos de entrada:** `src/amd/build/` del repositorio contiene `comments.min.js`, `reactions.min.js`, `report.min.js` y `wall.min.js`, pero no `follow.min.js`; usuario `student1`.
 - **Pasos de ejecución:**
-  1. Ejecutar `php admin/cli/purge_caches.php` y recargar el perfil de `student2` con Network en filtro `follow`.
-  2. Hacer clic en el botón de seguir y revisar Network y Console.
-  3. Ejecutar `npx grunt amd`, purgar cachés, repetir el clic y comparar.
-- **Resultado esperado:** con el build del repositorio, si `follow.min.js` falta, el módulo no se carga (petición a `follow.min.js` con 404 o error de módulo en Console) y el botón no dispara `toggle_follow`; esto se registra como bug. Tras compilar con grunt el botón funciona como en SOC-AJAX-08.
+  1. Antes de compilar, listar la carpeta con `ls moodle/local/chuspasocial/amd/build/` y guardar la salida como evidencia: `follow.min.js` no debe aparecer.
+  2. Ejecutar `php admin/cli/purge_caches.php`, abrir el perfil de `teacher1` con DevTools en Network (filtro `follow`) y hacer clic en el botón de seguir; revisar Network y Console.
+  3. Solo después, ejecutar `npx grunt amd`, volver a listar `amd/build/` (ahora debe aparecer `follow.min.js`), purgar cachés, repetir el clic y comparar.
+- **Resultado esperado:** antes de `grunt amd`, `follow.min.js` está ausente; el módulo no se carga (404 a `follow.min.js` o error de módulo en Console) y el clic no envía `toggle_follow`; esto se registra como bug. Después de `grunt amd`, el archivo existe y el botón funciona como en SOC-AJAX-08.
 
 ### SOC-AJAX-14 — Reaccionar sin conexión
 - **Tipo:** Inválido
