@@ -98,6 +98,30 @@ echo html_writer::div(
     )
 );
 
+// Follow button: hidden on the own profile and for users without the capability.
+if ((int) $user->id !== (int) $USER->id && has_capability('local/chuspasocial:follow', $context)) {
+    $isfollowing = $DB->record_exists('local_chuspasocial_follow', [
+        'userid' => $USER->id,
+        'itemtype' => 'user',
+        'itemid' => $user->id,
+    ]);
+
+    echo html_writer::tag(
+        'button',
+        get_string($isfollowing ? 'following' : 'follow', 'local_chuspasocial'),
+        [
+            'type' => 'button',
+            'class' => 'btn btn-primary my-3',
+            'data-action' => 'toggle-follow',
+            'data-component' => 'user',
+            'data-itemid' => $user->id,
+            'aria-pressed' => $isfollowing ? 'true' : 'false',
+        ]
+    );
+
+    $PAGE->requires->js_call_amd('local_chuspasocial/follow', 'init');
+}
+
 // Paginated list of followers or followed users (deleted users are filtered by the service).
 if ($list === 'followers' || $list === 'following') {
     if ($list === 'followers') {
